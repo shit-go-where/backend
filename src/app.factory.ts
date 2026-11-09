@@ -28,7 +28,11 @@ export async function createApp(): Promise<INestApplication> {
       'API_PROXY_SECRET is unset: behind the Next /api rewrite every visitor shares one IP, so per-IP rate limits apply to all of them together. Set the same value in both Vercel projects.',
     );
   }
-  SwaggerModule.setup('docs', app, buildOpenApi(app), { jsonDocumentUrl: 'openapi.json' });
+  // Off by default in production (API_DOCS): /docs and /openapi.json would be public, and building
+  // the document costs ~0.5 s of boot. The frontend's contract comes from `pnpm openapi` instead.
+  if (env.API_DOCS) {
+    SwaggerModule.setup('docs', app, buildOpenApi(app), { jsonDocumentUrl: 'openapi.json' });
+  }
   return app;
 }
 

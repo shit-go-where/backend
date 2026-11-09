@@ -27,7 +27,9 @@ pnpm db:seed                   # load the curated toilets
 pnpm start:dev                 # http://localhost:4000
 ```
 
-- Swagger UI: <http://localhost:4000/docs>, raw spec: <http://localhost:4000/openapi.json>
+- Swagger UI: <http://localhost:4000/docs>, raw spec: <http://localhost:4000/openapi.json>. Served only when
+  `API_DOCS` is on: the default is on outside production and **off when `NODE_ENV=production`**
+  (both routes 404), so set `API_DOCS=true` to expose them there.
 - Health: <http://localhost:4000/health> (database) and <http://localhost:4000/health/live> (no database)
 - Dev login without Google: `POST /auth/dev-login {"email":"you@example.com"}` while
   `DEV_LOGIN_ENABLED=true` (refused at boot when `NODE_ENV=production`).
@@ -129,6 +131,7 @@ Validated at boot by `src/config/env.ts`; the app refuses to start on invalid co
 | `ADMIN_EMAILS` | no | `you@example.com` | comma-separated; promoted to ADMIN at **every** login (removing an address does not demote; see RUNBOOKS 8) |
 | `CRON_SECRET` | for `/admin/jobs/*` | `change-me` | random; same value as the GitHub secret |
 | `API_PROXY_SECRET` | recommended | empty | `openssl rand -hex 32`; the **same value** in the frontend project. The Next `/api` rewrite sends it with each phone's IP (`x-sgw-client-ip`); without it Vercel's proxy hides the client IP and every visitor shares one rate-limit bucket |
+| `API_DOCS` | no | on (unset) | unset = **off** in production (`/docs` and `/openapi.json` return 404). `true`/`1` serves them, `false`/`0` hides them anywhere. `pnpm openapi` does not need it |
 | `TRUSTED_INGRESS` | no | `none` | `none` on Vercel (direct callers keyed on `x-real-ip` / first `x-forwarded-for`, which Vercel's edge sets). `cloudflare` when the API runs behind a Cloudflare Tunnel (`deploy/vm/`): direct callers are keyed on `cf-connecting-ip` only and the caller-settable headers are ignored; no `cf-connecting-ip` = one shared `unknown` bucket. The frontend proxy path (`API_PROXY_SECRET`) is unchanged in both modes |
 | `DEV_LOGIN_ENABLED` | no | `true` | **unset** (boot fails if `true` in production) |
 | `SENTRY_DSN` | recommended | empty (Sentry off) | `sgw-backend` project DSN (Sentry org `shit-go-where`, US region `ingest.us.sentry.io`), set for Production and Preview. Unset = SDK never initialised, nothing sent (see Observability) |

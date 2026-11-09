@@ -5,6 +5,11 @@ const bool = z
   .string()
   .optional()
   .transform((v) => v === 'true' || v === '1');
+/** Like `bool`, but undefined when unset so a default can depend on other vars. */
+const optionalBool = z
+  .string()
+  .optional()
+  .transform((v) => (v === undefined || v === '' ? undefined : v === 'true' || v === '1'));
 const optional = z
   .string()
   .optional()
@@ -41,6 +46,11 @@ const EnvSchema = z.object({
   CRON_SECRET: optional,
   DEV_LOGIN_ENABLED: bool,
   /**
+   * Serve Swagger UI at /docs and the spec at /openapi.json. Default: on outside production, off in
+   * production (the box is public). `pnpm openapi` builds the spec file without this route.
+   */
+  API_DOCS: optionalBool,
+  /**
    * Shared with the frontend. Vercel overwrites X-Forwarded-For on requests that arrive through
    * another proxy, and the Next /api rewrite is one, so the API would otherwise see one Vercel IP
    * for every phone. The frontend's proxy.ts sends `x-sgw-proxy-secret` and `x-sgw-client-ip`; when
@@ -68,7 +78,7 @@ const EnvSchema = z.object({
   TELEGRAM_CHANNEL_ID: optional,
   /** Override the Bot API root (default https://api.telegram.org), for tests and local stubs. */
   TELEGRAM_API_ROOT: optional,
-});
+}).transform((e) => ({ ...e, API_DOCS: e.API_DOCS ?? e.NODE_ENV !== 'production' }));
 
 export type Env = z.infer<typeof EnvSchema>;
 
