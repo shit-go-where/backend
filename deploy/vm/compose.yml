@@ -1,0 +1,47 @@
+# API + Cloudflare Tunnel on one VM. Copy to /srv/docker/sgw-api/compose.yml (see README.md).
+# No `ports:` anywhere: only the tunnel reaches `api`, over the private `sgw` network.
+name: sgw-api
+
+networks:
+  sgw:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.31.80.0/24 # fixed so the host firewall can wall this network off
+
+services:
+  api:
+    image: sgw-api:latest
+    build:
+      context: ./src/backend
+      args: { GIT_SHA: '${GIT_SHA:-unknown}' }
+    # Runtime vars only. DATABASE_URL is the app role's pooled URL; the migration owner
+    # credential (DIRECT_URL) lives in sgw-migrate.env and is passed only to the migrate step.
+    env_file: /etc/sgw/sgw-api.env
+    user: '1800:1800'
+    networks: [sgw]
+    expose: ['4000']
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ['/tmp:size=256m,mode=1777']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    pids_limit: 256
+    mem_limit: 1g
+    logging: { driver: json-file, options: { max-size: '20m', max-file: '5' } }
+
+  tunnel:
+    # Pinned: bump deliberately with `docker buildx imagetools inspect cloudflare/cloudflared:<version>`.
+    image: cloudflare/cloudflared:2026.10.7@sha256:4955524aeaa379e154023d5a027c250f7b35041a2e7e950cf13f144bc9b9c5ba
+    command: tunnel --no-autoupdate run
+    env_file: /etc/sgw/sgw-tunnel.env # TUNNEL_TOKEN=... only
+    user: '1800:1800'
+    networks: [sgw]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    pids_limit: 128
+    mem_limit: 256m
+    logging: { driver: json-file, options: { max-size: '10m', max-file: '3' } }
+    depends_on: [api]
