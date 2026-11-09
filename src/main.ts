@@ -10,7 +10,7 @@ import { env } from './config/env.js';
 async function bootstrap() {
   const app = await createApp();
   await app.listen(env.PORT);
-  console.log(`API on http://localhost:${env.PORT} (docs at /docs)`);
+  console.log(`API on http://localhost:${env.PORT}${env.API_DOCS ? ' (docs at /docs)' : ''}`);
 }
 
 bootstrap().catch((err: unknown) => {
