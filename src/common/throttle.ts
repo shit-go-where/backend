@@ -48,6 +48,8 @@ interface Window {
 
 export const PROXY_SECRET_HEADER = 'x-sgw-proxy-secret';
 export const PROXY_CLIENT_IP_HEADER = 'x-sgw-client-ip';
+/** Set by Cloudflare on every proxied request (overwriting any client-sent value). */
+export const CF_CONNECTING_IP_HEADER = 'cf-connecting-ip';
 
 function header(req: Request, name: string): string | undefined {
   const v = req.headers[name];
@@ -70,12 +72,21 @@ export function fromTrustedProxy(req: Request): boolean {
 /**
  * The client IP. Through the Next rewrite on Vercel, X-Forwarded-For is the frontend proxy's own
  * address (Vercel overwrites it), so the frontend forwards the phone's IP in `x-sgw-client-ip`,
- * trusted only with the proxy secret. Direct callers fall back to the proxy headers Vercel sets.
+ * trusted only with the proxy secret.
+ *
+ * Direct callers depend on TRUSTED_INGRESS. `cloudflare`: only `cf-connecting-ip` counts (Cloudflare
+ * sets it and the origin is reachable only through the tunnel); a missing or invalid value is
+ * 'unknown', one shared bucket, because x-real-ip / x-forwarded-for are caller-settable there.
+ * `none` (Vercel): fall back to the proxy headers Vercel sets, then the socket address.
  */
 export function clientIp(req: Request): string {
   if (fromTrustedProxy(req)) {
     const forwarded = header(req, PROXY_CLIENT_IP_HEADER)?.trim();
     if (forwarded && isIP(forwarded)) return forwarded;
+  }
+  if (env.TRUSTED_INGRESS === 'cloudflare') {
+    const cf = header(req, CF_CONNECTING_IP_HEADER)?.trim();
+    return cf && isIP(cf) ? cf : 'unknown';
   }
   const realIp = req.headers['x-real-ip'];
   const fwd = req.headers['x-forwarded-for'];

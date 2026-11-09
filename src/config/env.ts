@@ -47,6 +47,13 @@ const EnvSchema = z.object({
    * the secret matches, that IP keys the rate limits (src/common/throttle.ts). Unset = headers ignored.
    */
   API_PROXY_SECRET: optional,
+  /**
+   * What sits in front of the API for direct (non-frontend-proxy) callers. `none` (default, Vercel):
+   * the client IP comes from x-real-ip / x-forwarded-for, which Vercel's edge sets. `cloudflare`
+   * (container behind a Cloudflare Tunnel): only `cf-connecting-ip` is trusted, since the other
+   * headers are caller-settable there; without it the caller is 'unknown'. See src/common/throttle.ts.
+   */
+  TRUSTED_INGRESS: z.enum(['none', 'cloudflare']).default('none'),
   SENTRY_DSN: optional,
   /** PostHog project key (GROWTH.md 0.1). Unset = no server-side analytics. */
   POSTHOG_KEY: optional,

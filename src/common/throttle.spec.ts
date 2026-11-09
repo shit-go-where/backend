@@ -2,7 +2,17 @@ import { HttpException, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { createSessionToken } from './auth/session.js';
 import { env } from '../config/env.js';
-import { SkipThrottle, Throttle, ThrottleGuard, trackerFor, DEFAULT_LIMIT, clientIp, PROXY_CLIENT_IP_HEADER, PROXY_SECRET_HEADER } from './throttle.js';
+import {
+  SkipThrottle,
+  Throttle,
+  ThrottleGuard,
+  trackerFor,
+  DEFAULT_LIMIT,
+  clientIp,
+  CF_CONNECTING_IP_HEADER,
+  PROXY_CLIENT_IP_HEADER,
+  PROXY_SECRET_HEADER,
+} from './throttle.js';
 
 class Ctl {
   @Throttle({ default: { limit: 2, ttl: 60_000 } })
@@ -125,5 +135,77 @@ describe('trusted proxy headers', () => {
     const headers = { [PROXY_SECRET_HEADER]: 'proxy-secret-for-tests', [PROXY_CLIENT_IP_HEADER]: '203.0.113.7' };
     const req = asReq(headers, { cookies: { sgw_session: createSessionToken('user-1') } });
     expect(trackerFor(req)).toBe('u:user-1');
+  });
+});
+
+describe('TRUSTED_INGRESS', () => {
+  const asReq = (headers: Record<string, string>, extra: Record<string, unknown> = {}) =>
+    ({ headers, cookies: {}, ip: '9.9.9.9', ...extra }) as unknown as import('express').Request;
+  let savedIngress: typeof env.TRUSTED_INGRESS;
+  let savedSecret: string | undefined;
+  beforeEach(() => {
+    savedIngress = env.TRUSTED_INGRESS;
+    savedSecret = env.API_PROXY_SECRET;
+    env.API_PROXY_SECRET = 'proxy-secret-for-tests';
+  });
+  afterEach(() => {
+    env.TRUSTED_INGRESS = savedIngress;
+    env.API_PROXY_SECRET = savedSecret;
+  });
+
+  describe('cloudflare', () => {
+    beforeEach(() => (env.TRUSTED_INGRESS = 'cloudflare'));
+
+    it('keys on cf-connecting-ip and ignores a spoofed x-real-ip / x-forwarded-for', () => {
+      const req = asReq({ [CF_CONNECTING_IP_HEADER]: '198.51.100.4', 'x-real-ip': '1.2.3.4', 'x-forwarded-for': '5.6.7.8' });
+      expect(clientIp(req)).toBe('198.51.100.4');
+      expect(trackerFor(req)).toBe('ip:198.51.100.4');
+    });
+
+    it('accepts an IPv6 cf-connecting-ip', () => {
+      expect(clientIp(asReq({ [CF_CONNECTING_IP_HEADER]: '2001:db8::1' }))).toBe('2001:db8::1');
+    });
+
+    it("is 'unknown' without cf-connecting-ip, never falling back to caller-settable headers or req.ip", () => {
+      const req = asReq({ 'x-real-ip': '1.2.3.4', 'x-forwarded-for': '5.6.7.8' });
+      expect(clientIp(req)).toBe('unknown');
+      expect(trackerFor(req)).toBe('ip:unknown');
+      expect(clientIp(asReq({}))).toBe('unknown');
+    });
+
+    it("is 'unknown' when cf-connecting-ip is not an IP", () => {
+      expect(clientIp(asReq({ [CF_CONNECTING_IP_HEADER]: 'not-an-ip', 'x-real-ip': '1.2.3.4' }))).toBe('unknown');
+    });
+
+    it('still trusts the frontend proxy path first', () => {
+      const req = asReq({
+        [PROXY_SECRET_HEADER]: 'proxy-secret-for-tests',
+        [PROXY_CLIENT_IP_HEADER]: '203.0.113.7',
+        [CF_CONNECTING_IP_HEADER]: '76.76.21.21',
+      });
+      expect(clientIp(req)).toBe('203.0.113.7');
+      expect(trackerFor(req)).toBe('ip:203.0.113.7');
+      expect(trackerFor(asReq({ [PROXY_SECRET_HEADER]: 'proxy-secret-for-tests', [CF_CONNECTING_IP_HEADER]: '76.76.21.21' }))).toBeNull();
+    });
+
+    it('falls back to cf-connecting-ip when the proxy secret is wrong', () => {
+      const req = asReq({ [PROXY_SECRET_HEADER]: 'nope', [PROXY_CLIENT_IP_HEADER]: '203.0.113.7', [CF_CONNECTING_IP_HEADER]: '76.76.21.21' });
+      expect(clientIp(req)).toBe('76.76.21.21');
+    });
+  });
+
+  describe('none (default)', () => {
+    beforeEach(() => (env.TRUSTED_INGRESS = 'none'));
+
+    it('ignores cf-connecting-ip and keeps the x-real-ip / x-forwarded-for / req.ip order', () => {
+      expect(clientIp(asReq({ [CF_CONNECTING_IP_HEADER]: '198.51.100.4', 'x-real-ip': '1.2.3.4' }))).toBe('1.2.3.4');
+      expect(clientIp(asReq({ [CF_CONNECTING_IP_HEADER]: '198.51.100.4', 'x-forwarded-for': '5.6.7.8, 10.0.0.1' }))).toBe('5.6.7.8');
+      expect(clientIp(asReq({ [CF_CONNECTING_IP_HEADER]: '198.51.100.4' }))).toBe('9.9.9.9');
+    });
+
+    it('still trusts the frontend proxy path first', () => {
+      const req = asReq({ [PROXY_SECRET_HEADER]: 'proxy-secret-for-tests', [PROXY_CLIENT_IP_HEADER]: '203.0.113.7', 'x-real-ip': '1.2.3.4' });
+      expect(clientIp(req)).toBe('203.0.113.7');
+    });
   });
 });

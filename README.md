@@ -129,6 +129,7 @@ Validated at boot by `src/config/env.ts`; the app refuses to start on invalid co
 | `ADMIN_EMAILS` | no | `you@example.com` | comma-separated; promoted to ADMIN at **every** login (removing an address does not demote; see RUNBOOKS 8) |
 | `CRON_SECRET` | for `/admin/jobs/*` | `change-me` | random; same value as the GitHub secret |
 | `API_PROXY_SECRET` | recommended | empty | `openssl rand -hex 32`; the **same value** in the frontend project. The Next `/api` rewrite sends it with each phone's IP (`x-sgw-client-ip`); without it Vercel's proxy hides the client IP and every visitor shares one rate-limit bucket |
+| `TRUSTED_INGRESS` | no | `none` | `none` on Vercel (direct callers keyed on `x-real-ip` / first `x-forwarded-for`, which Vercel's edge sets). `cloudflare` when the API runs behind a Cloudflare Tunnel (`deploy/vm/`): direct callers are keyed on `cf-connecting-ip` only and the caller-settable headers are ignored; no `cf-connecting-ip` = one shared `unknown` bucket. The frontend proxy path (`API_PROXY_SECRET`) is unchanged in both modes |
 | `DEV_LOGIN_ENABLED` | no | `true` | **unset** (boot fails if `true` in production) |
 | `SENTRY_DSN` | recommended | empty (Sentry off) | `sgw-backend` project DSN (Sentry org `shit-go-where`, US region `ingest.us.sentry.io`), set for Production and Preview. Unset = SDK never initialised, nothing sent (see Observability) |
 | `POSTHOG_KEY` / `POSTHOG_HOST` | no | empty / `https://us.i.posthog.com` | PostHog project key (US cloud) for server-side events (check-ins, reports, ...). Unset = nothing is sent |
