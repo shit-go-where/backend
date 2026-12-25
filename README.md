@@ -350,14 +350,19 @@ as the `openapi` artifact). A separate, non-blocking `audit` job runs `pnpm audi
 **not** gate Vercel: Vercel builds on push regardless (see "Deploy gate"). Actions are pinned to
 major tags and kept current by Dependabot (`.github/dependabot.yml`).
 
-### Backups (`scheduled.yml`)
+### Backups (VM timer + `scheduled.yml`)
 
-Nightly at 03:00 SGT: `maintenance` (metrics, expire submissions, archive status reports) then
-`backup`: `pg_dump --no-owner --no-privileges` of the whole database (plain SQL, so it includes the
-`_prisma_migrations` table; no roles, no extensions are needed) -> gzip -> `s3://<bucket>/db/sgw-<UTC stamp>.sql.gz`,
-sweep of objects older than 30 days (the newest 7 are always kept), then `verify-backup`: downloads
-that object and restores it into a throwaway Postgres (`.github/scripts/verify-restore.sh`), checks
-the row counts and pings `BACKUP_HEARTBEAT_URL`. Run `verify-backup` alone from the Actions tab to
+Since 2026-12-25 production Postgres runs on the Oracle VM, so the dump and the import jobs run
+there under systemd timers ([`deploy/vm/README.md`](deploy/vm/README.md), "Database"); the
+Actions jobs that needed `DIRECT_URL` are gone.
+
+Nightly at 03:00 SGT: `maintenance` (metrics, expire submissions, archive status reports, over
+HTTPS from Actions) and, on the VM, `db-backup.sh`: `pg_dump --no-owner --no-privileges` of the
+whole database (plain SQL, so it includes the `_prisma_migrations` table; no roles, no extensions
+are needed) -> gzip -> `s3://<bucket>/db/sgw-<UTC stamp>.sql.gz`, sweep of objects older than 30
+days (the newest 7 are always kept). At 04:30 SGT Actions' `verify-backup` downloads the newest
+object, fails if it is over 26 hours old, restores it into a throwaway Postgres
+(`.github/scripts/verify-restore.sh`), checks the row counts and pings `BACKUP_HEARTBEAT_URL`. Run `verify-backup` alone from the Actions tab to
 check the newest object at any time. To restore for real: [`docs/RUNBOOKS.md`](docs/RUNBOOKS.md) section 6.
 GitHub disables scheduled workflows after 60 days without repository activity; the heartbeat is how
 you find out (a weekly `keepalive` job and Dependabot PRs make it unlikely).

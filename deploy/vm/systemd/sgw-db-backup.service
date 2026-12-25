@@ -1,0 +1,9 @@
+[Unit]
+Description=Shit Go Where: nightly database backup to R2
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/srv/docker/sgw-api/db-backup.sh
+TimeoutStartSec=30min

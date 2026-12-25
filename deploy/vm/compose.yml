@@ -1,5 +1,6 @@
-# API + Cloudflare Tunnel on one VM. Copy to /srv/docker/sgw-api/compose.yml (see README.md).
-# No `ports:` anywhere: only the tunnel reaches `api`, over the private `sgw` network.
+# API + Postgres + Cloudflare Tunnel on one VM. Copy to /srv/docker/sgw-api/compose.yml (see README.md).
+# No `ports:` anywhere: only the tunnel reaches `api`, over the private `sgw` network, and only
+# `api` reaches `db`, over the internal `sgw-db` network (no route out, not shared with sgw-web).
 name: sgw-api
 
 networks:
@@ -8,18 +9,74 @@ networks:
     ipam:
       config:
         - subnet: 172.31.80.0/24 # fixed so the host firewall can wall this network off
+  sgw-db:
+    driver: bridge
+    internal: true # no gateway: db cannot reach the internet and nothing outside this network reaches db
+    ipam:
+      config:
+        - subnet: 172.31.81.0/24
+
+volumes:
+  # Lives under the Docker data-root (/var/oled/docker on the Oracle VM).
+  pgdata:
 
 services:
+  db:
+    # Pinned: bump deliberately with `docker buildx imagetools inspect postgres:<version>`. A new
+    # MAJOR needs a dump and restore (or pg_upgrade), not just a new tag: see README.md, "Database".
+    image: postgres:18.7-alpine3.25@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    # POSTGRES_PASSWORD=... only (the `postgres` superuser). App and owner roles: db-cutover.sh.
+    env_file: /etc/sgw/sgw-db.env
+    environment:
+      POSTGRES_DB: sgw
+      # Password auth on TCP (scram), as the default. Socket connections inside the container are
+      # trusted by the image, which is what db-backup.sh uses via `docker compose exec`.
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    # 70 is `postgres` in the alpine image; running as it directly lets every capability go.
+    user: '70:70'
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=768MB
+      - -c
+      - max_connections=50
+      - -c
+      - log_min_duration_statement=2000
+      - -c
+      - idle_in_transaction_session_timeout=60000
+    networks: [sgw-db]
+    expose: ['5432']
+    volumes: ['pgdata:/var/lib/postgresql']
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ['/tmp:size=64m,mode=1777', '/var/run/postgresql:size=1m,mode=1777']
+    shm_size: 256m
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    pids_limit: 128
+    mem_limit: 1g
+    stop_grace_period: 60s
+    healthcheck:
+      # TCP, not the socket: the image's first-boot init server listens on the socket only.
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'sgw']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    logging: { driver: json-file, options: { max-size: '20m', max-file: '5' } }
+
   api:
     image: sgw-api:latest
     build:
       context: ./src/backend
       args: { GIT_SHA: '${GIT_SHA:-unknown}' }
-    # Runtime vars only. DATABASE_URL is the app role's pooled URL; the migration owner
+    # Runtime vars only. DATABASE_URL is the sgw_app role's URL (DML only) on db:5432; the owner
     # credential (DIRECT_URL) lives in sgw-migrate.env and is passed only to the migrate step.
     env_file: /etc/sgw/sgw-api.env
     user: '1800:1800'
-    networks: [sgw]
+    networks: [sgw, sgw-db]
     expose: ['4000']
     restart: unless-stopped
     read_only: true
@@ -29,6 +86,8 @@ services:
     pids_limit: 256
     mem_limit: 1g
     logging: { driver: json-file, options: { max-size: '20m', max-file: '5' } }
+    depends_on:
+      db: { condition: service_healthy }
 
   tunnel:
     # Pinned: bump deliberately with `docker buildx imagetools inspect cloudflare/cloudflared:<version>`.

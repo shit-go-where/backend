@@ -234,6 +234,11 @@ webhook returns 503 while `TELEGRAM_WEBHOOK_SECRET` is unset, so a missing env v
 
 ## 6. Restore a backup
 
+> Since 2026-12-25 production runs on the Postgres container on the Oracle VM (backend
+> `deploy/vm/README.md`, "Database"), not Neon: Neon point-in-time restore (A) no longer applies.
+> The nightly dump is now taken on the VM, same format and bucket. To restore it there, use
+> `deploy/vm/db-cutover.sh --dump <file>` on an empty `pgdata` volume.
+
 **What you have**
 
 | Source | Granularity | Where |

@@ -1,0 +1,11 @@
+[Unit]
+Description=Shit Go Where: monthly data.gov.sg + Wikidata imports (1st 05:00 SGT)
+
+[Timer]
+# ~01 = the last day of the month: 21:00 UTC then is 05:00 SGT on the 1st.
+OnCalendar=*-*~01 21:00:00 UTC
+Persistent=true
+Unit=sgw-job@monthly-imports.service
+
+[Install]
+WantedBy=timers.target

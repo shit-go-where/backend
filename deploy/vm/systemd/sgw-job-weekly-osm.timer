@@ -1,0 +1,10 @@
+[Unit]
+Description=Shit Go Where: weekly OSM import + score recompute (Mon 04:00 SGT)
+
+[Timer]
+OnCalendar=Sun *-*-* 20:00:00 UTC
+Persistent=true
+Unit=sgw-job@weekly-osm.service
+
+[Install]
+WantedBy=timers.target

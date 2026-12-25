@@ -1,0 +1,9 @@
+[Unit]
+Description=Shit Go Where: data job %i
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/srv/docker/sgw-api/job.sh %i
+TimeoutStartSec=3h
