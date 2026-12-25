@@ -4,6 +4,7 @@ Requires=docker.service
 After=docker.service
 
 [Service]
+# Through bash: SELinux (enforcing on Oracle Linux) denies systemd executing files under /srv (var_t).
 Type=oneshot
-ExecStart=/srv/docker/sgw-api/job.sh %i
+ExecStart=/usr/bin/bash /srv/docker/sgw-api/job.sh %i
 TimeoutStartSec=3h
